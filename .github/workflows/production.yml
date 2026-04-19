@@ -1,0 +1,27 @@
+name: Production
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  Production-Deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run build
+
+      - uses: wlixcc/SFTP-Deploy-Action@v1.2.4
+        with:
+          username: 'ubuntu'
+          server: '${{ secrets.SERVER_IP }}'
+          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          local_path: './dist/*'        # Vite build output (was './public/*' which was wrong)
+          remote_path: '/home/ubuntu/caster-ai'

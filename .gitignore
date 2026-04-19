@@ -1,0 +1,18 @@
+node_modules
+dist
+dist-ssr
+.vite
+vite.config.ts.timestamp-*
+.DS_Store
+*.local
+*.log
+.env*
+!.env.example
+.idea
+.vscode
+
+# TTS generation artifacts — produced mp3s live on S3, reference wavs are local-only
+public/audio/*.mp3
+public/voices/*.wav
+scripts/generated_scenes.txt
+scripts/generated_findings.txt
