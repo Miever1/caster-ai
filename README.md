@@ -51,30 +51,42 @@ caster-ai/
 
 ## Production assets
 
-The app loads gameplay clip and persona voice mp3s from S3:
+The app loads gameplay clips and persona voice mp3s from S3:
 
-- Video clip · `https://miever.s3.ap-east-1.amazonaws.com/static/the_maid_clip_01.mp4`
-- Persona voices · `https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/audio/<persona>_<event>.mp3`
+- Video clips · `https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/{clipId}.mp4`
+- Persona voices · `https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/audio/{sceneId}/{persona}_{event}.mp3`
 
-Audio URL base is hardcoded in `src/usePersonaVoice.ts`.
+Audio paths are namespaced by scene id so each clip has its own voice
+set. Audio URL base is hardcoded in `src/usePersonaVoice.ts`.
 
-## Regenerating content
+## Adding a new clip
 
-```bash
-# Persona reactions (6 events × 4 personas = 24 quotes + emotions)
-export OPENAI_API_KEY=sk-proj-...
-node scripts/gen_reactions_openai.mjs
-# → scripts/generated_scenes.txt  (paste into src/App.tsx)
-
-# Voice mp3s from those quotes
-export ELEVENLABS_API_KEY=sk_...
-node scripts/gen_voices_elevenlabs.mjs
-# → public/audio/*.mp3  (upload to S3)
-
-# Design findings + summary from the reaction data
-node scripts/gen_findings_openai.mjs
-# → scripts/generated_findings.txt  (paste into src/App.tsx)
-```
+1. Add a new entry to `scenes[]` in `src/App.tsx` (metadata + events
+   array; reactions can start empty).
+2. Add the scene to `SCENES` in both `scripts/gen_reactions_openai.mjs`
+   and `scripts/gen_voices_elevenlabs.mjs`.
+3. Generate reactions:
+   ```bash
+   export OPENAI_API_KEY=sk-proj-...
+   node scripts/gen_reactions_openai.mjs --scene <sceneId>
+   # → scripts/generated_<sceneId>.txt  (paste into App.tsx)
+   ```
+4. Generate voices:
+   ```bash
+   export ELEVENLABS_API_KEY=sk_...
+   node scripts/gen_voices_elevenlabs.mjs --scene <sceneId>
+   # → public/audio/<sceneId>/*.mp3
+   ```
+5. Upload to S3:
+   ```bash
+   aws s3 sync public/audio/<sceneId>/ \
+       s3://miever/static/caster-ai/audio/<sceneId>/ --acl public-read
+   ```
+6. Design findings (optional — hand-authoring is often quicker):
+   ```bash
+   node scripts/gen_findings_openai.mjs
+   # → paste into the scene's `findings` + `summary` fields
+   ```
 
 ## Deploy
 

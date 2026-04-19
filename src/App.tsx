@@ -19,6 +19,7 @@ import {
   Play,
   Rocket,
   Sparkles,
+  UploadCloud,
   Users,
   Volume2,
   VolumeX,
@@ -108,22 +109,50 @@ interface LogLine {
   msg: string;
 }
 
+interface SceneSummary {
+  verdict: string;
+  summary: string;
+  dominantPersona: PersonaId;
+  highestSpreadAt: string;
+  crossPersonaSpread: number;
+}
+
+interface Scene {
+  id: string;
+  /** Short handle shown on the clip switcher tab, e.g. "The Maid · Corridor" */
+  shortTitle: string;
+  /** S3 mp4 URL */
+  videoUrl: string;
+  /** Filename shown above the video player, e.g. "the_maid_clip_01.mp4" */
+  filename: string;
+  /** One-line descriptor shown below the filename */
+  subtitle: string;
+  /** Best-effort duration; real value comes from <video> onLoadedMetadata */
+  durationSec: number;
+  /** Game genre tag used in the header chip */
+  genre: string;
+  events: SceneEvent[];
+  markerPosition: Record<string, { left: string; top: string }>;
+  findings: DesignFinding[];
+  summary: SceneSummary;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Constants                                                                 */
 /* -------------------------------------------------------------------------- */
 
-// Fallback duration used before the <video> element reports its real one
-// (e.g. while still loading metadata, or if the URL is offline). The live
-// value is kept in App state as `videoDuration` and passed down.
-const VIDEO_DURATION = 58;
 const SCAN_DURATION_MS = 2400;
-const VIDEO_URL =
-  'https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/the_maid_clip_01.mp4';
 
 // Default volume for the clip's own game audio. Kept low so persona
 // voice-over sits on top. User can toggle mute via the speaker button
 // in the video HUD.
 const VIDEO_AUDIO_VOLUME = 0.35;
+
+// Per-scene fallback duration used before the <video> element reports its
+// real one (e.g. while still loading metadata, or if the URL is offline).
+// Each Scene carries its own durationSec; this is just the default when
+// switching clips before metadata loads.
+const DEFAULT_VIDEO_DURATION = 58;
 
 /* -------------------------------------------------------------------------- */
 /*  Mock data                                                                 */
@@ -184,7 +213,18 @@ const personaById: Record<PersonaId, Persona> = personas.reduce(
   {} as Record<PersonaId, Persona>,
 );
 
-const sceneEvents: SceneEvent[] = [
+const scenes: Scene[] = [
+  /* ══════════════════════ Scene 1 · the_maid_clip_01 ══════════════════════ */
+  {
+    id: 'the_maid_clip_01',
+    shortTitle: 'The Maid · Corridor',
+    videoUrl:
+      'https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/the_maid_clip_01.mp4',
+    filename: 'the_maid_clip_01.mp4',
+    subtitle: 'Bedroom corridor · horror · 6 detected beats',
+    durationSec: 58,
+    genre: 'horror',
+    events: [
   {
     id: 'e1',
     timeSec: 0,
@@ -405,68 +445,469 @@ const sceneEvents: SceneEvent[] = [
       },
     },
   },
+    ],
+    markerPosition: {
+      e1: { left: '18%', top: '58%' },
+      e2: { left: '34%', top: '44%' },
+      e3: { left: '50%', top: '46%' },
+      e4: { left: '62%', top: '40%' },
+      e5: { left: '50%', top: '52%' },
+      e6: { left: '50%', top: '50%' },
+    },
+    findings: [
+      {
+        id: 'f1',
+        severity: 'info',
+        title: 'Maximum emotional spread at the jump scare',
+        body:
+          "At 00:40 the four personas reach their widest spread of the clip: Talkative 98, Experienced 90, Detached 54, Beginner 12. Same beat, four entirely different emotional outputs — exactly the variance you want from a focal moment.",
+        fix: "No action needed. The peak is doing what a peak should: producing distinct readings instead of a single averaged response.",
+        affected: ['talkative', 'experienced', 'detached', 'beginner'],
+        timeSec: 40,
+      },
+      {
+        id: 'f2',
+        severity: 'info',
+        title: 'Scene is content-gold for streamer-style play',
+        body:
+          "Talkative averages 88 across the clip and peaks at 98. The misdirect, blackout, and silent ending each generate a fresh verbal reaction — every beat is potential clip material. This scene is highly shareable.",
+        fix: "Note as a reference beat for 'streamer optimization' — moments designed to generate continuous commentary without diluting the core experience.",
+        affected: ['talkative'],
+        timeSec: 40,
+      },
+      {
+        id: 'f3',
+        severity: 'info',
+        title: 'Misdirect earns the scare for analytical players',
+        body:
+          "Experienced reads the still figure at 00:25 as a decoy setup (85), then rewards the 00:40 reveal with a rare 'well-played' (90). The scene treats genre-literate players as informed readers — a valuable signal for your core audience.",
+        fix: "Surface the misdirect technique as a design pattern in your internal playbook. Reuse the structure for future scenes.",
+        affected: ['experienced'],
+        timeSec: 40,
+      },
+      {
+        id: 'f4',
+        severity: 'medium',
+        title: 'Beginner is overwhelmed throughout the second half',
+        body:
+          "Beginner's engagement falls from 52 at the heartbeat build to 12 at the scare and stays under 25 through the blackout. They keep watching, but the experience is dominated by stress rather than enjoyment.",
+        fix: "Offer a low-intensity accessibility mode: shorter heartbeat ramp, softer stinger, and a 1.5s warning tone before scripted scares. Keeps the design intact for everyone else.",
+        affected: ['beginner'],
+        timeSec: 40,
+      },
+    ],
+    summary: {
+      verdict: 'Same beat, four very different readings.',
+      summary:
+        "This scene generates a wide spread of emotional responses across the four player types. Experienced reads the misdirect as craft. Talkative narrates every moment — content-gold for streamers. Detached hovers around baseline; calm even through the scare. Beginner is on the edge throughout, fully overwhelmed at the peak. The widest spread happens at 00:40 (range of 86 points across personas), which is exactly where you want a clip's emotional fan-out.",
+      dominantPersona: 'talkative',
+      highestSpreadAt: '00:40',
+      crossPersonaSpread: 86,
+    },
+  },
+
+  /* ══════════════════════ Scene 2 · iwanna_clip_01 ══════════════════════ */
+  {
+    id: 'iwanna_clip_01',
+    shortTitle: 'I Wanna · Tree Zone',
+    videoUrl:
+      'https://miever.s3.ap-east-1.amazonaws.com/static/caster-ai/the_maid_clip_02.mp4',
+    filename: 'iwanna_clip_01.mp4',
+    subtitle: 'Falling-apple platformer · kaizo · 9 detected beats',
+    durationSec: 44,
+    genre: 'kaizo platformer',
+    events: [
+      {
+        id: 'e1',
+        timeSec: 0,
+        timestamp: '00:00',
+        eventType: 'exploration',
+        title: 'Tree Zone',
+        description:
+          'Player attempts to navigate through the tree area with falling apples.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Recognizing',
+            quote: "I Wanna Be The Guy. Do not stand under the pretty apples.",
+            intent: 'continue',
+            engagement: 78,
+          },
+          beginner: {
+            emotion: 'Cheerful',
+            quote: "Oh, a cute little tree level! This one looks fine.",
+            intent: 'continue',
+            engagement: 72,
+          },
+          talkative: {
+            emotion: 'Performing',
+            quote:
+              "Chat, I Wanna Be The Guy — buckle up, this is gonna be pain.",
+            intent: 'continue',
+            engagement: 92,
+          },
+          detached: {
+            emotion: 'Neutral',
+            quote: 'Trees.',
+            intent: 'continue',
+            engagement: 40,
+          },
+        },
+      },
+      {
+        id: 'e2',
+        timeSec: 3,
+        timestamp: '00:03',
+        eventType: 'jump_scare',
+        title: 'Killer Apple',
+        description: 'Apples suddenly fall and kill the player unexpectedly.',
+        isPeak: true,
+        reactions: {
+          experienced: {
+            emotion: 'Smug',
+            quote: "Yep. That apple was loaded. Called it.",
+            intent: 'continue',
+            engagement: 82,
+          },
+          beginner: {
+            emotion: 'Outraged',
+            quote: "WHAT?! I didn't even DO anything, the APPLE killed me?!",
+            intent: 'pause',
+            engagement: 24,
+          },
+          talkative: {
+            emotion: 'Electrified',
+            quote:
+              "NO WAY — chat, chat, an APPLE, an APPLE just murdered me!",
+            intent: 'continue',
+            engagement: 96,
+          },
+          detached: {
+            emotion: 'Bemused',
+            quote: "Huh. That's new.",
+            intent: 'continue',
+            engagement: 48,
+          },
+        },
+      },
+      {
+        id: 'e3',
+        timeSec: 5,
+        timestamp: '00:05',
+        eventType: 'tension',
+        title: 'Pattern Learning',
+        description:
+          'Player retries multiple times and struggles with hidden traps.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Methodical',
+            quote: "Two blind tries is the toll. That's the design.",
+            intent: 'continue',
+            engagement: 80,
+          },
+          beginner: {
+            emotion: 'Frantic',
+            quote: "Every apple is a TRAP, how am I supposed to know which?!",
+            intent: 'continue',
+            engagement: 30,
+          },
+          talkative: {
+            emotion: 'Ranting',
+            quote:
+              "Strat is trial, error, and crying, chat. Tag it as #life.",
+            intent: 'continue',
+            engagement: 94,
+          },
+          detached: {
+            emotion: 'Accepting',
+            quote: 'Still apples.',
+            intent: 'continue',
+            engagement: 42,
+          },
+        },
+      },
+      {
+        id: 'e4',
+        timeSec: 13,
+        timestamp: '00:13',
+        eventType: 'jump_scare',
+        title: 'Second Death',
+        description: 'Player dies again due to another unexpected trap.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Analyzing',
+            quote: "Second unfair apple. Designer wants us desensitized.",
+            intent: 'continue',
+            engagement: 76,
+          },
+          beginner: {
+            emotion: 'Melting',
+            quote: "NO NO NO not AGAIN, I literally can't do this.",
+            intent: 'pause',
+            engagement: 18,
+          },
+          talkative: {
+            emotion: 'Cackling',
+            quote:
+              "RIP me — chat, is anyone else rooting for the apples now?",
+            intent: 'continue',
+            engagement: 93,
+          },
+          detached: {
+            emotion: 'Flat',
+            quote: 'Dead again.',
+            intent: 'continue',
+            engagement: 44,
+          },
+        },
+      },
+      {
+        id: 'e5',
+        timeSec: 14.5,
+        timestamp: '00:14',
+        eventType: 'tension',
+        title: 'Grinding Through',
+        description:
+          'Continued attempts with increasing frustration but improving performance.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Locking in',
+            quote: "Getting the rhythm. Two rows left to the safe path.",
+            intent: 'continue',
+            engagement: 85,
+          },
+          beginner: {
+            emotion: 'Coping',
+            quote: "Okay... okay... don't look at the red ones... breathe.",
+            intent: 'continue',
+            engagement: 46,
+          },
+          talkative: {
+            emotion: 'Rallying',
+            quote:
+              "We're LEARNING, chat! This is growth! This is character development!",
+            intent: 'continue',
+            engagement: 88,
+          },
+          detached: {
+            emotion: 'Observing',
+            quote: 'Getting closer.',
+            intent: 'continue',
+            engagement: 52,
+          },
+        },
+      },
+      {
+        id: 'e6',
+        timeSec: 26,
+        timestamp: '00:26',
+        eventType: 'resolution',
+        title: 'Tree Cleared',
+        description: 'Player successfully clears the tree section.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Satisfied',
+            quote: "Clean. Muscle memory kicked in around attempt five.",
+            intent: 'continue',
+            engagement: 90,
+          },
+          beginner: {
+            emotion: 'Elated',
+            quote: "I DID IT?! I actually did it! Oh my GOD!",
+            intent: 'continue',
+            engagement: 85,
+          },
+          talkative: {
+            emotion: 'Triumphant',
+            quote:
+              "LET'S GO chat, mash the follow button, we earned this one!",
+            intent: 'continue',
+            engagement: 98,
+          },
+          detached: {
+            emotion: 'Mild relief',
+            quote: 'Passed it.',
+            intent: 'continue',
+            engagement: 58,
+          },
+        },
+      },
+      {
+        id: 'e7',
+        timeSec: 27,
+        timestamp: '00:27',
+        eventType: 'exploration',
+        title: 'Stone Platforms',
+        description: 'Player moves smoothly across stone platforms.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Suspicious',
+            quote: "Calm section. They always give you one before the punch.",
+            intent: 'continue',
+            engagement: 72,
+          },
+          beginner: {
+            emotion: 'Relieved',
+            quote: "Oh thank goodness, platforms. I can do platforms.",
+            intent: 'continue',
+            engagement: 66,
+          },
+          talkative: {
+            emotion: 'Cruising',
+            quote:
+              "Victory lap, chat — normal game activities, nothing can go wrong.",
+            intent: 'continue',
+            engagement: 90,
+          },
+          detached: {
+            emotion: 'Neutral',
+            quote: 'Stones.',
+            intent: 'continue',
+            engagement: 46,
+          },
+        },
+      },
+      {
+        id: 'e8',
+        timeSec: 37,
+        timestamp: '00:37',
+        eventType: 'encounter',
+        title: 'New Challenge',
+        description: 'Player enters a new area with a different challenge layout.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Bracing',
+            quote: "New hazard set. Here comes the next cheap death.",
+            intent: 'continue',
+            engagement: 82,
+          },
+          beginner: {
+            emotion: 'Deflated',
+            quote: "There's MORE? Please tell me this one's easier.",
+            intent: 'continue',
+            engagement: 34,
+          },
+          talkative: {
+            emotion: 'Curious',
+            quote:
+              "Chat there's a NEW THING — no idea what it does, let's find out!",
+            intent: 'continue',
+            engagement: 95,
+          },
+          detached: {
+            emotion: 'Observing',
+            quote: 'New room.',
+            intent: 'continue',
+            engagement: 48,
+          },
+        },
+      },
+      {
+        id: 'e9',
+        timeSec: 42,
+        timestamp: '00:42',
+        eventType: 'tension',
+        title: 'One Jump Left',
+        description: 'Player approaches a near-success moment with remaining risk.',
+        isPeak: false,
+        reactions: {
+          experienced: {
+            emotion: 'Focused',
+            quote: "One pixel-perfect jump. This is where runs die.",
+            intent: 'continue',
+            engagement: 92,
+          },
+          beginner: {
+            emotion: 'Pleading',
+            quote: "Please, please PLEASE just let me make it.",
+            intent: 'continue',
+            engagement: 40,
+          },
+          talkative: {
+            emotion: 'Electrified',
+            quote:
+              "ONE JUMP chat, ONE JUMP from freedom, somebody pray for me!",
+            intent: 'continue',
+            engagement: 98,
+          },
+          detached: {
+            emotion: 'Mild interest',
+            quote: 'Almost there.',
+            intent: 'continue',
+            engagement: 56,
+          },
+        },
+      },
+    ],
+    markerPosition: {
+      e1: { left: '22%', top: '42%' },
+      e2: { left: '50%', top: '30%' },
+      e3: { left: '40%', top: '55%' },
+      e4: { left: '62%', top: '32%' },
+      e5: { left: '45%', top: '50%' },
+      e6: { left: '78%', top: '58%' },
+      e7: { left: '50%', top: '66%' },
+      e8: { left: '35%', top: '44%' },
+      e9: { left: '72%', top: '38%' },
+    },
+    findings: [
+      {
+        id: 'f1',
+        severity: 'info',
+        title: 'Maximum spread at the first surprise death',
+        body:
+          "At 00:03 — the first unearned apple death — engagement spreads 72 points across personas: Talkative 96, Experienced 82, Detached 48, Beginner 24. One player makes a highlight reel; another is already reaching for Alt+F4.",
+        fix: "No action. This is the kaizo thesis in 3 seconds: the same unfair death is content for some players and a wall for others. The spread is the feature.",
+        affected: ['talkative', 'beginner', 'experienced', 'detached'],
+        timeSec: 3,
+      },
+      {
+        id: 'f2',
+        severity: 'medium',
+        title: 'Beginner collapses after two unearned deaths',
+        body:
+          "Beginner falls from 72 → 24 at the first surprise death, then to 18 at the second. Fourteen seconds of play, two deaths that can't be pattern-anticipated. That's usually enough to lose the novice audience entirely.",
+        fix: "If targeting a wider audience, gate the unpredictable traps behind an opt-in 'classic difficulty' toggle. Keep the first 30 seconds pattern-learnable, even if the late game stays brutal.",
+        affected: ['beginner'],
+        timeSec: 13,
+      },
+      {
+        id: 'f3',
+        severity: 'info',
+        title: 'Punishment loop compresses into shareable content',
+        body:
+          "Talkative averages 93 across the clip. Every death is a clip. Every retry is a beat. The frustration structure IS the content format — short, loud, reactable.",
+        fix: "Note as a reference for streamer-first design. Compressing failure into 2-3 second loops optimizes for social clipping and VOD highlight reels.",
+        affected: ['talkative'],
+        timeSec: 3,
+      },
+      {
+        id: 'f4',
+        severity: 'info',
+        title: 'Calm section drags for pattern-savvy players',
+        body:
+          "Experienced drops from 85 → 72 during the stone platform section (00:27 – 00:37). Ten seconds with no new pattern to learn reads as filler to a player who plays for the puzzle.",
+        fix: "Compress the stone section, or hide a subtle reward in it — a visual easter egg, a mechanic telegraph for the next zone. Give pattern-readers something to read.",
+        affected: ['experienced'],
+        timeSec: 27,
+      },
+    ],
+    summary: {
+      verdict: 'Pure frustration-loop content, extreme persona spread.',
+      summary:
+        "The iwanna thesis in 44 seconds: unearned deaths, slow mastery, eventual triumph. The first surprise death produces a 72-point engagement spread across personas — wider than most horror scenes. Talkative averages 93 and makes content from every retry. Beginner collapses twice before recovering. The structure filters hard for a specific player: high frustration tolerance, pattern-learner, self-motivated. If the target audience includes casual players, the unearned-death pattern needs an accessibility toggle.",
+      dominantPersona: 'talkative',
+      highestSpreadAt: '00:03',
+      crossPersonaSpread: 72,
+    },
+  },
 ];
-
-const markerPosition: Record<string, { left: string; top: string }> = {
-  e1: { left: '18%', top: '58%' },
-  e2: { left: '34%', top: '44%' },
-  e3: { left: '50%', top: '46%' },
-  e4: { left: '62%', top: '40%' },
-  e5: { left: '50%', top: '52%' },
-  e6: { left: '50%', top: '50%' },
-};
-
-const designFindings: DesignFinding[] = [
-  {
-    id: 'f1',
-    severity: 'info',
-    title: 'Maximum emotional spread at the jump scare',
-    body:
-      "At 00:40 the four personas reach their widest spread of the clip: Talkative 98, Experienced 90, Detached 54, Beginner 12. Same beat, four entirely different emotional outputs — exactly the variance you want from a focal moment.",
-    fix: "No action needed. The peak is doing what a peak should: producing distinct readings instead of a single averaged response.",
-    affected: ['talkative', 'experienced', 'detached', 'beginner'],
-    timeSec: 40,
-  },
-  {
-    id: 'f2',
-    severity: 'info',
-    title: 'Scene is content-gold for streamer-style play',
-    body:
-      "Talkative averages 88 across the clip and peaks at 98. The misdirect, blackout, and silent ending each generate a fresh verbal reaction — every beat is potential clip material. This scene is highly shareable.",
-    fix: "Note as a reference beat for 'streamer optimization' — moments designed to generate continuous commentary without diluting the core experience.",
-    affected: ['talkative'],
-    timeSec: 40,
-  },
-  {
-    id: 'f3',
-    severity: 'info',
-    title: 'Misdirect earns the scare for analytical players',
-    body:
-      "Experienced reads the still figure at 00:25 as a decoy setup (85), then rewards the 00:40 reveal with a rare 'well-played' (90). The scene treats genre-literate players as informed readers — a valuable signal for your core audience.",
-    fix: "Surface the misdirect technique as a design pattern in your internal playbook. Reuse the structure for future scenes.",
-    affected: ['experienced'],
-    timeSec: 40,
-  },
-  {
-    id: 'f4',
-    severity: 'medium',
-    title: 'Beginner is overwhelmed throughout the second half',
-    body:
-      "Beginner's engagement falls from 52 at the heartbeat build to 12 at the scare and stays under 25 through the blackout. They keep watching, but the experience is dominated by stress rather than enjoyment.",
-    fix: "Offer a low-intensity accessibility mode: shorter heartbeat ramp, softer stinger, and a 1.5s warning tone before scripted scares. Keeps the design intact for everyone else.",
-    affected: ['beginner'],
-    timeSec: 40,
-  },
-];
-
-const designSummary = {
-  verdict: 'Same beat, four very different readings.',
-  summary:
-    "This scene generates a wide spread of emotional responses across the four player types. Experienced reads the misdirect as craft. Talkative narrates every moment — content-gold for streamers. Detached hovers around baseline; calm even through the scare. Beginner is on the edge throughout, fully overwhelmed at the peak. The widest spread happens at 00:40 (range of 86 points across personas), which is exactly where you want a clip's emotional fan-out.",
-  dominantPersona: 'talkative' as PersonaId,
-  highestSpreadAt: '00:40',
-  crossPersonaSpread: 86,
-};
 
 /* -------------------------------------------------------------------------- */
 /*  Helpers                                                                   */
@@ -489,7 +930,7 @@ function clockNow(): string {
     .slice(0, 2)}`;
 }
 
-function usePersonaCurves(): ChartPoint[] {
+function usePersonaCurves(scene: Scene): ChartPoint[] {
   return useMemo(() => {
     const pts: ChartPoint[] = [];
     const baselineByPersona: Record<PersonaId, number> = {
@@ -499,7 +940,8 @@ function usePersonaCurves(): ChartPoint[] {
       detached: 42,
     };
     const ids: PersonaId[] = ['experienced', 'beginner', 'talkative', 'detached'];
-    for (let t = 0; t <= VIDEO_DURATION; t += 1) {
+    const duration = Math.max(1, Math.ceil(scene.durationSec));
+    for (let t = 0; t <= duration; t += 1) {
       const point: ChartPoint = {
         t,
         experienced: baselineByPersona.experienced + 3 * Math.sin(t * 0.3),
@@ -508,7 +950,7 @@ function usePersonaCurves(): ChartPoint[] {
         detached: baselineByPersona.detached + 2 * Math.cos(t * 0.2 + 0.5),
       };
 
-      for (const ev of sceneEvents) {
+      for (const ev of scene.events) {
         const d = t - ev.timeSec;
         const w = ev.isPeak ? 3.1 : 2.5;
         const falloff = Math.exp(-(d * d) / (2 * w * w));
@@ -767,7 +1209,7 @@ function Header({
         <div className="flex items-center gap-3">
           <div className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[12px] text-slate-300 md:flex">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10d4b2]" />
-            4 personas · model v2.4
+            Persona cohort v2.4 · online
           </div>
           <button
             onClick={onReport}
@@ -813,18 +1255,21 @@ function Hero() {
         >
           <span className="pill mb-4">
             <Sparkles className="h-3.5 w-3.5 text-brand-400" />
-            Synthetic playtesting · Hackathon demo
+            Synthetic playtesting for game studios
           </span>
-          <h1 className="text-balance text-4xl font-bold leading-[1.05] tracking-tight text-white md:text-5xl">
-            Four players. One scene.{' '}
+          <h1 className="text-balance text-4xl font-bold leading-[1.1] tracking-tight text-white md:text-5xl">
+            Pre-launch player reaction analysis for{' '}
             <span className="bg-gradient-to-br from-brand-400 via-white to-accent-400 bg-clip-text text-transparent">
-              Four reactions.
+              gameplay scenes.
             </span>
           </h1>
           <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-slate-400">
-            CasterAI runs gameplay footage through calibrated AI player
-            personas and shows how each one reads the same scene — so you
-            know who you&apos;re losing before you ship.
+            Model how distinct player types respond to your gameplay
+            footage. Each persona in our library captures a different
+            psychological profile — analytical, anxious, performative,
+            detached, and more. Get per-beat engagement curves,
+            in-character reactions with voice synthesis, and actionable
+            design feedback before your build reaches real players.
           </p>
         </motion.div>
       </div>
@@ -840,10 +1285,14 @@ function ScanningOverlay({
   progress,
   revealed,
   logs,
+  events,
+  markerPosition,
 }: {
   progress: number;
   revealed: Set<string>;
   logs: LogLine[];
+  events: SceneEvent[];
+  markerPosition: Record<string, { left: string; top: string }>;
 }) {
   return (
     <motion.div
@@ -871,7 +1320,7 @@ function ScanningOverlay({
         style={{ boxShadow: '0 0 24px #8b9cff, 0 0 8px #8b9cff' }}
       />
 
-      {sceneEvents.map((ev) => {
+      {events.map((ev) => {
         const shown = revealed.has(ev.id);
         const pos = markerPosition[ev.id];
         if (!pos) return null;
@@ -925,7 +1374,7 @@ function ScanningOverlay({
             <span className="text-lg text-slate-400">%</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            {revealed.size} of {sceneEvents.length} scene beats detected · 4 personas simulated
+            {revealed.size} of {events.length} scene beats detected · persona responses generated
           </div>
           <div className="mx-auto mt-3 h-1 w-56 overflow-hidden rounded-full bg-white/10">
             <motion.div
@@ -974,7 +1423,7 @@ function ScanningOverlay({
 /* -------------------------------------------------------------------------- */
 
 function VideoPlayer({
-  videoUrl,
+  scene,
   videoRef,
   currentTime,
   playing,
@@ -993,7 +1442,7 @@ function VideoPlayer({
   onDurationChange,
   duration,
 }: {
-  videoUrl: string;
+  scene: Scene;
   videoRef: React.RefObject<HTMLVideoElement>;
   currentTime: number;
   duration: number;
@@ -1102,7 +1551,7 @@ function VideoPlayer({
     return () => cancelAnimationFrame(raf);
   }, [videoRef]);
 
-  const shockPos = currentEvent ? markerPosition[currentEvent.id] : undefined;
+  const shockPos = currentEvent ? scene.markerPosition[currentEvent.id] : undefined;
   const shockColor = currentEvent ? eventColor(currentEvent.eventType) : '#fff';
 
   return (
@@ -1137,7 +1586,7 @@ function VideoPlayer({
         {/* Real gameplay footage */}
         <video
           ref={videoRef}
-          src={videoUrl}
+          src={scene.videoUrl}
           preload="auto"
           playsInline
           muted={videoMuted}
@@ -1155,7 +1604,7 @@ function VideoPlayer({
           onSeeked={() => setVideoBusy(false)}
           onWaiting={() => setVideoBusy(true)}
           onPlaying={() => setVideoBusy(false)}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
         />
         {/* Subtle vignette + grid overlay so markers & HUD stay legible */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_60%,rgba(0,0,0,0.5)_100%)]" />
@@ -1306,6 +1755,8 @@ function VideoPlayer({
               progress={scanProgress}
               revealed={revealedEvents}
               logs={scanLogs}
+              events={scene.events}
+              markerPosition={scene.markerPosition}
             />
           )}
         </AnimatePresence>
@@ -1351,7 +1802,7 @@ function VideoPlayer({
               className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-brand-500 to-accent-500"
               style={{ width: `${progress}%` }}
             />
-            {sceneEvents
+            {scene.events
               .filter((ev) => ev.timeSec <= duration)
               .map((ev) => (
                 <div
@@ -1385,9 +1836,11 @@ function VideoPlayer({
 /* -------------------------------------------------------------------------- */
 
 function BeatStrip({
+  events,
   currentEventId,
   onJump,
 }: {
+  events: SceneEvent[];
   currentEventId: string | null;
   onJump: (t: number) => void;
 }) {
@@ -1397,9 +1850,13 @@ function BeatStrip({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
       transition={{ duration: 0.4, delay: 0.1 }}
-      className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6"
+      className={`mt-3 grid gap-2 ${
+        events.length <= 6
+          ? 'grid-cols-3 sm:grid-cols-6'
+          : 'grid-cols-3 sm:grid-cols-5 lg:grid-cols-9'
+      }`}
     >
-      {sceneEvents.map((ev) => {
+      {events.map((ev) => {
         const isCurrent = currentEventId === ev.id;
         const color = eventColor(ev.eventType);
         return (
@@ -1519,10 +1976,10 @@ function PersonaPanel({
       <div className="flex items-center justify-between">
         <div>
           <div className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
-            Live persona reactions
+            Live persona responses
           </div>
           <div className="mt-0.5 text-[15px] font-semibold text-white">
-            This moment, four ways
+            Per-persona reading
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -1678,7 +2135,7 @@ function PersonaPanel({
       <div className="divider my-5" />
 
       <div className="flex items-center justify-between text-[11px] text-slate-500">
-        <span>Persona models · v2.4</span>
+        <span>Persona cohort · v2.4</span>
         <span className="inline-flex items-center gap-1">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
           streaming
@@ -1686,8 +2143,8 @@ function PersonaPanel({
       </div>
 
       <div className="mt-2 rounded-md border border-dashed border-white/10 bg-white/[0.02] px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-500">
-        The focused persona (highlighted) speaks at every scene beat.
-        Click a card to switch voices. Click again to silence.
+        Selected persona (highlighted) drives voice playback, synced to each
+        detected scene beat. Click another to switch; click again to silence.
       </div>
     </motion.div>
   );
@@ -1698,19 +2155,21 @@ function PersonaPanel({
 /* -------------------------------------------------------------------------- */
 
 function PersonaChart({
+  scene,
   data,
   currentTime,
   onSeek,
   focused,
   onFocus,
 }: {
+  scene: Scene;
   data: ChartPoint[];
   currentTime: number;
   onSeek: (t: number) => void;
   focused: PersonaId | null;
   onFocus: (id: PersonaId | null) => void;
 }) {
-  const peakEvent = sceneEvents.find((e) => e.isPeak)!;
+  const peakEvent = scene.events.find((e) => e.isPeak) ?? scene.events[0];
 
   return (
     <motion.section
@@ -1726,7 +2185,7 @@ function PersonaChart({
             Per-persona engagement curves
           </div>
           <h3 className="mt-1 text-lg font-semibold text-white">
-            Same scene. Four curves.
+            Engagement divergence by persona
           </h3>
           <p className="mt-1 text-[13px] text-slate-400">
             Click a persona to isolate. Click the curve to seek.
@@ -1869,7 +2328,8 @@ function PersonaChart({
           <span className="h-1.5 w-6 rounded-full bg-white/40" /> playhead
         </span>
         <span className="mr-2 inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-hot-400" /> peak friction at 00:40
+          <span className="h-2 w-2 rounded-full bg-hot-400" /> peak moment at{' '}
+          {peakEvent.timestamp}
         </span>
       </div>
     </motion.section>
@@ -1880,8 +2340,14 @@ function PersonaChart({
 /*  Design Review                                                             */
 /* -------------------------------------------------------------------------- */
 
-function DesignReview({ onReport }: { onReport: () => void }) {
-  const dominant = personaById[designSummary.dominantPersona];
+function DesignReview({
+  scene,
+  onReport,
+}: {
+  scene: Scene;
+  onReport: () => void;
+}) {
+  const dominant = personaById[scene.summary.dominantPersona];
 
   return (
     <motion.section
@@ -1899,10 +2365,10 @@ function DesignReview({ onReport }: { onReport: () => void }) {
           </div>
         </div>
         <h3 className="mt-1 text-2xl font-semibold leading-tight text-white">
-          {designSummary.verdict}
+          {scene.summary.verdict}
         </h3>
         <p className="mt-3 text-[14px] leading-relaxed text-slate-300">
-          {designSummary.summary}
+          {scene.summary.summary}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12px] text-slate-400">
@@ -1917,14 +2383,14 @@ function DesignReview({ onReport }: { onReport: () => void }) {
             <Activity className="h-3.5 w-3.5 text-accent-400" />
             Widest spread ·{' '}
             <span className="font-semibold text-white">
-              {designSummary.crossPersonaSpread} pts
+              {scene.summary.crossPersonaSpread} pts
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5 text-hot-400" />
             At ·{' '}
             <span className="font-mono font-semibold text-white">
-              {designSummary.highestSpreadAt}
+              {scene.summary.highestSpreadAt}
             </span>
           </span>
         </div>
@@ -1945,7 +2411,7 @@ function DesignReview({ onReport }: { onReport: () => void }) {
           </div>
         </div>
         <ul className="mt-3 space-y-2.5">
-          {designFindings.map((f, i) => {
+          {scene.findings.map((f, i) => {
             const tone = severityTone(f.severity);
             return (
               <motion.li
@@ -1993,10 +2459,12 @@ function DesignReview({ onReport }: { onReport: () => void }) {
 /* -------------------------------------------------------------------------- */
 
 function ReactionTimeline({
+  events,
   currentEventId,
   onJump,
   focused,
 }: {
+  events: SceneEvent[];
   currentEventId: string | null;
   onJump: (t: number) => void;
   focused: PersonaId | null;
@@ -2018,23 +2486,23 @@ function ReactionTimeline({
             </div>
           </div>
           <h3 className="mt-1 text-lg font-semibold text-white">
-            Scene beats, four perspectives
+            Per-persona response at each beat
           </h3>
           <p className="mt-1 text-[13px] text-slate-400">
             Click any row to jump the playhead.{' '}
             {focused
               ? `Showing ${personaById[focused].name}'s journey only.`
-              : 'All four personas shown.'}
+              : 'Showing every persona in the cohort.'}
           </p>
         </div>
         <span className="hidden rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 md:inline-flex">
-          {sceneEvents.length} beats · 4 personas
+          {events.length} scene beats
         </span>
       </div>
 
       <ol className="relative space-y-3 pl-6">
         <span className="absolute left-[9px] top-1 bottom-1 w-px bg-gradient-to-b from-white/20 via-white/10 to-transparent" />
-        {sceneEvents.map((ev) => {
+        {events.map((ev) => {
           const active = currentEventId === ev.id;
           const shown = focused
             ? ([focused] as PersonaId[])
@@ -2138,11 +2606,210 @@ function ReactionTimeline({
 /*  Design Report modal                                                       */
 /* -------------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------- */
+/*  Upload modal (mock — no backend, just UX for demo)                        */
+/* -------------------------------------------------------------------------- */
+
+type UploadPhase = 'idle' | 'uploading' | 'analyzing' | 'done';
+
+function UploadModal({
+  open,
+  onClose,
+  onComplete,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onComplete: () => void;
+}) {
+  const [phase, setPhase] = useState<UploadPhase>('idle');
+  const [progress, setProgress] = useState(0);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  // Reset on open
+  useEffect(() => {
+    if (open) {
+      setPhase('idle');
+      setProgress(0);
+      setFileName(null);
+      setDragOver(false);
+    }
+  }, [open]);
+
+  // Esc closes — only while idle, so we don't abort mid-analysis
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && phase === 'idle') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose, phase]);
+
+  const handleFile = useCallback(
+    (file: File | null) => {
+      if (!file) return;
+      setFileName(file.name);
+      setPhase('uploading');
+      setProgress(0);
+
+      // Fake upload progress (1.4s)
+      let p = 0;
+      const iv = window.setInterval(() => {
+        p += 7 + Math.random() * 11;
+        if (p >= 100) {
+          window.clearInterval(iv);
+          setProgress(100);
+          // Pretend-analyze for 1s, then hand off to the real runPlaytest
+          window.setTimeout(() => setPhase('analyzing'), 150);
+          window.setTimeout(() => setPhase('done'), 1100);
+          window.setTimeout(() => {
+            onClose();
+            onComplete();
+          }, 1500);
+        } else {
+          setProgress(Math.min(99, p));
+        }
+      }, 75);
+    },
+    [onClose, onComplete],
+  );
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="upload"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-md"
+          onClick={phase === 'idle' ? onClose : undefined}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full max-w-lg p-5"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <UploadCloud className="h-4 w-4 text-brand-400" />
+                  <span className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
+                    Upload gameplay clip
+                  </span>
+                </div>
+                <h3 className="mt-1 text-lg font-semibold text-white">
+                  Analyze a new scene
+                </h3>
+                <p className="mt-1 text-[12px] text-slate-400">
+                  MP4, MOV or WebM · ≤ 3 minutes · processed in-memory
+                </p>
+              </div>
+              {phase === 'idle' && (
+                <button
+                  onClick={onClose}
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {phase === 'idle' ? (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  handleFile(e.dataTransfer.files[0] ?? null);
+                }}
+                className={`mt-5 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+                  dragOver
+                    ? 'border-brand-400 bg-brand-500/10'
+                    : 'border-white/15 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
+                }`}
+              >
+                <UploadCloud className="mx-auto h-10 w-10 text-slate-400" />
+                <div className="mt-3 text-[14px] font-medium text-white">
+                  Drop a clip here
+                </div>
+                <div className="mt-1 text-[12px] text-slate-500">or</div>
+                <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 px-4 py-2 text-[13px] font-semibold text-white shadow-glow transition hover:brightness-110">
+                  Browse files
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,video/*"
+                    className="hidden"
+                    onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <div className="mt-4 text-[11px] leading-relaxed text-slate-500">
+                  Clips are analyzed in-memory and not retained. Your source
+                  footage is never stored or shared.
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+                <div className="flex items-center gap-3">
+                  <Film className="h-5 w-5 shrink-0 text-brand-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-white">
+                      {fileName}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {phase === 'uploading' &&
+                        `Uploading · ${Math.round(progress)}%`}
+                      {phase === 'analyzing' &&
+                        'Detecting scene beats and persona reactions…'}
+                      {phase === 'done' && 'Complete · loading dashboard'}
+                    </div>
+                  </div>
+                  {phase === 'analyzing' && (
+                    <div className="h-5 w-5 animate-spin rounded-full border-2 border-white/10 border-t-brand-400" />
+                  )}
+                  {phase === 'done' && (
+                    <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                  )}
+                </div>
+                <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/5">
+                  <motion.div
+                    animate={{
+                      width: `${phase === 'uploading' ? progress : 100}%`,
+                    }}
+                    transition={{ duration: 0.15 }}
+                    className="h-full rounded-full bg-gradient-to-r from-brand-500 to-accent-500"
+                  />
+                </div>
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Design Review Report modal                                                */
+/* -------------------------------------------------------------------------- */
+
 function ReportModal({
+  scene,
   open,
   onClose,
   onJump,
 }: {
+  scene: Scene;
   open: boolean;
   onClose: () => void;
   onJump: (t: number) => void;
@@ -2164,7 +2831,7 @@ function ReportModal({
 
   // Per-persona averages across the whole clip
   const personaStats = personas.map((p) => {
-    const engagements = sceneEvents.map((e) => e.reactions[p.id].engagement);
+    const engagements = scene.events.map((e) => e.reactions[p.id].engagement);
     const avg = Math.round(
       engagements.reduce((s, n) => s + n, 0) / engagements.length,
     );
@@ -2202,7 +2869,7 @@ function ReportModal({
                   </span>
                 </div>
                 <div className="mt-1 font-mono text-[13px] text-slate-400">
-                  the_maid_clip_01.mp4 · 58s · 6 beats · 4 personas
+                  {scene.filename} · {Math.round(scene.durationSec)}s · {scene.events.length} scene beats
                 </div>
               </div>
               <button
@@ -2218,10 +2885,10 @@ function ReportModal({
               {/* Verdict */}
               <div className="px-6 pt-6 pb-5">
                 <h2 className="text-balance text-[26px] font-bold leading-tight text-white">
-                  {designSummary.verdict}
+                  {scene.summary.verdict}
                 </h2>
                 <p className="mt-3 max-w-3xl text-[14px] leading-relaxed text-slate-300">
-                  {designSummary.summary}
+                  {scene.summary.summary}
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px]">
@@ -2229,21 +2896,21 @@ function ReportModal({
                     <Users className="h-3.5 w-3.5 text-brand-400" />
                     Dominant ·{' '}
                     <span className="font-semibold text-white">
-                      {personaById[designSummary.dominantPersona].name}
+                      {personaById[scene.summary.dominantPersona].name}
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-slate-400">
                     <Activity className="h-3.5 w-3.5 text-accent-400" />
                     Widest spread ·{' '}
                     <span className="font-semibold text-white">
-                      {designSummary.crossPersonaSpread} pts
+                      {scene.summary.crossPersonaSpread} pts
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-slate-400">
                     <AlertTriangle className="h-3.5 w-3.5 text-hot-400" />
                     At ·{' '}
                     <span className="font-mono font-semibold text-white">
-                      {designSummary.highestSpreadAt}
+                      {scene.summary.highestSpreadAt}
                     </span>
                   </span>
                 </div>
@@ -2304,7 +2971,7 @@ function ReportModal({
                   Key findings · prioritized by impact
                 </div>
                 <ul className="mt-3 space-y-3">
-                  {designFindings.map((f, i) => {
+                  {scene.findings.map((f, i) => {
                     const tone = severityTone(f.severity);
                     const isShared = shared.has(f.id);
                     return (
@@ -2414,19 +3081,78 @@ function ReportModal({
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Clip switcher                                                             */
+/* -------------------------------------------------------------------------- */
+
+function ClipSwitcher({
+  scenes,
+  activeId,
+  onSelect,
+}: {
+  scenes: Scene[];
+  activeId: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-1 text-[12px]">
+      {scenes.map((s, i) => {
+        const active = s.id === activeId;
+        return (
+          <button
+            key={s.id}
+            onClick={() => {
+              if (s.id !== activeId) onSelect(s.id);
+            }}
+            className={`relative inline-flex items-center gap-2 rounded-md px-3 py-1.5 transition ${
+              active
+                ? 'bg-white/10 text-white shadow-glow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+            aria-pressed={active}
+          >
+            <span
+              className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${
+                active
+                  ? 'bg-gradient-to-br from-brand-500 to-accent-500 text-white'
+                  : 'bg-white/5 text-slate-400'
+              }`}
+            >
+              {i + 1}
+            </span>
+            <span className="font-semibold">{s.shortTitle}</span>
+            <span className="hidden font-mono text-[10.5px] text-slate-500 sm:inline">
+              · {s.events.length}b
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /*  App                                                                       */
 /* -------------------------------------------------------------------------- */
 
 export default function App() {
+  // Which clip is active. Switching clips resets playback state but keeps
+  // focused persona and mute preference.
+  const [activeSceneId, setActiveSceneId] = useState<string>(scenes[0].id);
+  const scene = useMemo(
+    () => scenes.find((s) => s.id === activeSceneId) ?? scenes[0],
+    [activeSceneId],
+  );
+
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [revealedEvents, setRevealedEvents] = useState<Set<string>>(
-    new Set(sceneEvents.map((e) => e.id)),
+    new Set(scene.events.map((e) => e.id)),
   );
   const [scanLogs, setScanLogs] = useState<LogLine[]>([]);
   const [reportOpen, setReportOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   // Default to Jake (talkative) so audio fires immediately when the user
   // hits play — no need to manually click a persona to "wake up" voices.
   const [focused, setFocused] = useState<PersonaId | null>('talkative');
@@ -2436,14 +3162,37 @@ export default function App() {
   // video can actually render its first frame.
   const [videoReady, setVideoReady] = useState(false);
   // Real runtime duration reported by the <video> element via
-  // onLoadedMetadata. Falls back to the constant above if the browser
-  // can't read it yet. Keeps progress bar / timestamp / seek bounds
-  // in sync with the actual clip length.
-  const [videoDuration, setVideoDuration] = useState(VIDEO_DURATION);
+  // onLoadedMetadata. Falls back to the per-scene durationSec if the
+  // browser can't read it yet. Keeps progress bar / timestamp / seek
+  // bounds in sync with the actual clip length.
+  const [videoDuration, setVideoDuration] = useState(
+    scene.durationSec ?? DEFAULT_VIDEO_DURATION,
+  );
 
   const logIdRef = useRef(0);
-  const curveData = usePersonaCurves();
+  const curveData = usePersonaCurves(scene);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // On scene change: pause, rewind, reveal all beats for the new clip, clear
+  // logs and the video-ready gate (new video element will re-fire loadedmetadata).
+  useEffect(() => {
+    setPlaying(false);
+    setCurrentTime(0);
+    setAnalyzing(false);
+    setScanProgress(0);
+    setRevealedEvents(new Set(scene.events.map((e) => e.id)));
+    setScanLogs([]);
+    setVideoReady(false);
+    setVideoDuration(scene.durationSec ?? DEFAULT_VIDEO_DURATION);
+    const v = videoRef.current;
+    if (v) {
+      try {
+        v.currentTime = 0;
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [scene]);
 
   const pushScanLog = useCallback(
     (level: LogLine['level'], msg: string) => {
@@ -2460,12 +3209,13 @@ export default function App() {
   // videoRef.current.currentTime via rAF and calls back with onTimeUpdate.
 
   const currentEvent = useMemo<SceneEvent | null>(() => {
-    const passed = sceneEvents.filter((e) => currentTime + 0.25 >= e.timeSec);
+    const passed = scene.events.filter((e) => currentTime + 0.25 >= e.timeSec);
     if (passed.length === 0) return null;
     return passed[passed.length - 1];
-  }, [currentTime]);
+  }, [currentTime, scene]);
 
   const voice = usePersonaVoice({
+    sceneId: scene.id,
     currentEventId: currentEvent?.id ?? null,
     focused,
     muted,
@@ -2473,17 +3223,17 @@ export default function App() {
     // (3) video element has loaded enough to actually render. That last
     // one prevents the common "persona speaks before video starts" race.
     playing: playing && !analyzing && videoReady,
-    mock: false, // load /audio/{persona}_{event}.mp3 (generated by ElevenLabs)
+    mock: false, // load /audio/{sceneId}/{persona}_{event}.mp3 (generated by ElevenLabs)
     getText: (personaId, eventId) => {
-      const ev = sceneEvents.find((e) => e.id === eventId);
+      const ev = scene.events.find((e) => e.id === eventId);
       return ev?.reactions[personaId]?.quote ?? null;
     },
   });
 
-  // Report modal is now opened by handleVideoEnded (on real <video> ended event),
-  // which is more reliable than polling currentTime against VIDEO_DURATION.
+  // Report modal is opened by handleVideoEnded (on real <video> ended event),
+  // which is more reliable than polling currentTime against scene.durationSec.
 
-  const peakEvent = sceneEvents.find((e) => e.isPeak)!;
+  const peakEvent = scene.events.find((e) => e.isPeak) ?? scene.events[0];
   const peakActive =
     !analyzing &&
     currentTime >= peakEvent.timeSec - 0.5 &&
@@ -2541,64 +3291,45 @@ export default function App() {
       }
     }
 
-    pushScanLog('info', 'loading the_maid_clip_01.mp4 …');
-    pushScanLog('info', 'decoded 1740 frames @ 30fps');
-    pushScanLog('info', 'loading persona models · Ava · Kai · Riz · Nyx');
+    pushScanLog('info', `loading ${scene.filename} …`);
+    pushScanLog(
+      'info',
+      `decoded ${Math.round(scene.durationSec * 30)} frames @ 30fps`,
+    );
+    pushScanLog('info', 'loading persona cohort · v2.4');
 
-    const milestones: Array<{ at: number; run: () => void }> = [
-      {
-        at: 280,
+    // Distribute one reveal per event across the first ~80% of scan time,
+    // then append two tail log lines for the simulating / generating phases.
+    const events = scene.events;
+    const eventWindow = SCAN_DURATION_MS - 600; // leave 600ms for tail logs
+    const step = Math.max(120, Math.floor(eventWindow / (events.length + 1)));
+    const milestones: Array<{ at: number; run: () => void }> = events.map(
+      (ev, i) => ({
+        at: 280 + i * step,
         run: () => {
-          setRevealedEvents((s) => new Set(s).add('e1'));
-          pushScanLog('detect', 'detected exploration @ 00:00 · spatial setup');
+          setRevealedEvents((s) => new Set(s).add(ev.id));
+          pushScanLog(
+            ev.isPeak ? 'peak' : 'detect',
+            `${ev.isPeak ? '★ ' : ''}detected ${ev.eventType} @ ${ev.timestamp} · ${ev.title}`,
+          );
         },
-      },
+      }),
+    );
+    milestones.push(
       {
-        at: 560,
-        run: () => {
-          setRevealedEvents((s) => new Set(s).add('e2'));
-          pushScanLog('detect', 'detected tension @ 00:05 · heartbeat ramp');
-        },
-      },
-      {
-        at: 860,
-        run: () => {
-          setRevealedEvents((s) => new Set(s).add('e3'));
-          pushScanLog('detect', 'detected encounter @ 00:25 · motionless figure (misdirect candidate)');
-        },
-      },
-      {
-        at: 1200,
-        run: () => {
-          setRevealedEvents((s) => new Set(s).add('e4'));
-          pushScanLog('peak', '★ detected jump_scare @ 00:40 · peak friction candidate');
-        },
-      },
-      {
-        at: 1520,
-        run: () => {
-          setRevealedEvents((s) => new Set(s).add('e5'));
-          pushScanLog('detect', 'detected reaction @ 00:46 · black screen + residual audio');
-        },
-      },
-      {
-        at: 1820,
-        run: () => {
-          setRevealedEvents((s) => new Set(s).add('e6'));
-          pushScanLog('detect', 'detected resolution @ 00:51 · total silence');
-        },
-      },
-      {
-        at: 2060,
+        at: 280 + events.length * step,
         run: () =>
           pushScanLog('info', 'simulating per-persona engagement curves'),
       },
       {
-        at: 2240,
+        at: 280 + events.length * step + 180,
         run: () =>
-          pushScanLog('info', 'generating design review · 4 findings'),
+          pushScanLog(
+            'info',
+            `generating design review · ${scene.findings.length} findings`,
+          ),
       },
-    ];
+    );
 
     const start = performance.now();
     let idx = 0;
@@ -2619,7 +3350,7 @@ export default function App() {
       }
     };
     requestAnimationFrame(frame);
-  }, [analyzing, pushScanLog]);
+  }, [analyzing, pushScanLog, scene]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2647,30 +3378,38 @@ export default function App() {
       <Hero />
 
       <section id="demo" className="mx-auto max-w-7xl px-6 pb-6">
-        <div className="mb-4 flex items-end justify-between">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="text-[11px] uppercase tracking-[0.16em] text-slate-500">
-              Live demo
+              Scene analysis
             </div>
-            <h2 className="mt-1 text-2xl font-semibold text-white">
-              Review &ldquo;The Maid&rdquo; corridor scare through four players
+            <h2 className="mt-1 font-mono text-[22px] font-semibold text-white">
+              {scene.filename}
             </h2>
+            <p className="mt-0.5 text-[13px] text-slate-400">
+              {scene.subtitle} · analyzed across active persona cohort
+            </p>
           </div>
-          <div className="hidden items-center gap-2 md:flex">
-            <span className="pill">
-              <Film className="h-3.5 w-3.5 text-brand-400" />{' '}
-              the_maid_clip_01.mp4
-            </span>
-            <span className="pill">
-              <Users className="h-3.5 w-3.5 text-accent-400" /> 4 personas · 58s · 6 beats
-            </span>
+          <div className="flex items-center gap-2">
+            <ClipSwitcher
+              scenes={scenes}
+              activeId={scene.id}
+              onSelect={setActiveSceneId}
+            />
+            <button
+              onClick={() => setUploadOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-slate-200 transition hover:border-white/20 hover:bg-white/10"
+            >
+              <UploadCloud className="h-3.5 w-3.5 text-brand-400" />
+              Upload new clip
+            </button>
           </div>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-5">
           <div className="lg:col-span-3">
             <VideoPlayer
-              videoUrl={VIDEO_URL}
+              scene={scene}
               videoRef={videoRef}
               currentTime={currentTime}
               duration={videoDuration}
@@ -2690,6 +3429,7 @@ export default function App() {
               onDurationChange={setVideoDuration}
             />
             <BeatStrip
+              events={scene.events}
               currentEventId={currentEvent?.id ?? null}
               onJump={seek}
             />
@@ -2705,21 +3445,25 @@ export default function App() {
               focused={focused}
               muted={muted}
               onToggleMute={() => setMuted((m) => !m)}
-              onPlayVoice={voice.play}
+              onPlayVoice={(personaId, eventId, text) =>
+                voice.play(personaId, eventId, text)
+              }
               playingId={voice.playingId}
             />
           </div>
         </div>
 
         <PersonaChart
+          scene={scene}
           data={curveData}
           currentTime={currentTime}
           onSeek={seek}
           focused={focused}
           onFocus={setFocused}
         />
-        <DesignReview onReport={() => setReportOpen(true)} />
+        <DesignReview scene={scene} onReport={() => setReportOpen(true)} />
         <ReactionTimeline
+          events={scene.events}
           currentEventId={currentEvent?.id ?? null}
           onJump={(t) => {
             seek(t);
@@ -2737,18 +3481,25 @@ export default function App() {
           <div className="flex items-center gap-4">
             <span>© {new Date().getFullYear()} CasterAI Labs</span>
             <span className="hidden md:inline">·</span>
-            <span>Synthetic playtesting · Hackathon demo</span>
+            <span>Synthetic playtesting for game studios</span>
           </div>
         </div>
       </footer>
 
       <ReportModal
+        scene={scene}
         open={reportOpen}
         onClose={() => setReportOpen(false)}
         onJump={(t) => {
           seek(t);
           if (!playing) setPlaying(true);
         }}
+      />
+
+      <UploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onComplete={runPlaytest}
       />
     </div>
   );

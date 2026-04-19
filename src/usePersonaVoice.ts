@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * Playback for per-persona voice lines.
  *
  * Two modes:
- *   - mock=false (default): loads /audio/{personaId}_{eventId}.mp3
+ *   - mock=false (default): loads /audio/{sceneId}/{personaId}_{eventId}.mp3
  *   - mock=true: uses the browser's built-in Web Speech API to speak
  *     the quote text. Delivery is robotic; use real mp3s for demos.
  */
@@ -74,6 +74,8 @@ function pickVoice(
 }
 
 interface UsePersonaVoiceArgs {
+  /** Namespaces audio files and dedup keys. Required for multi-clip demos. */
+  sceneId: string;
   currentEventId: string | null;
   focused: PersonaId | null;
   muted: boolean;
@@ -86,6 +88,7 @@ interface UsePersonaVoiceArgs {
 }
 
 export function usePersonaVoice({
+  sceneId,
   currentEventId,
   focused,
   muted,
@@ -142,10 +145,11 @@ export function usePersonaVoice({
   const play = useCallback(
     (personaId: PersonaId, eventId: string, text?: string) => {
       stop();
-      // Mark this (persona, event) pair as "already handled" so the auto-play
-      // useEffect won't fire a second time for the same pair when React
-      // re-renders after focus changes.
-      lastAutoKeyRef.current = `${personaId}-${eventId}`;
+      // Mark this (scene, persona, event) triple as "already handled" so the
+      // auto-play useEffect won't fire a second time for the same triple when
+      // React re-renders after focus changes. Scene is in the key so the same
+      // persona-event pair in a different clip is treated as distinct.
+      lastAutoKeyRef.current = `${sceneId}-${personaId}-${eventId}`;
 
       if (mock) {
         setPlayingId(personaId);
@@ -188,7 +192,7 @@ export function usePersonaVoice({
         return;
       }
 
-      const url = `${AUDIO_BASE}/${personaId}_${eventId}.mp3`;
+      const url = `${AUDIO_BASE}/${sceneId}/${personaId}_${eventId}.mp3`;
       const audio = new Audio();
       // Required for Web Audio API to accept the stream without tainting.
       // S3 bucket must return `Access-Control-Allow-Origin: *` for the audio
@@ -221,7 +225,7 @@ export function usePersonaVoice({
         .then(() => setPlayingId(personaId))
         .catch(() => setPlayingId(null));
     },
-    [stop, getCtx, mock, mockDurationMs, voices],
+    [stop, getCtx, mock, mockDurationMs, voices, sceneId],
   );
 
   // Auto-play the focused persona's voice at every scene beat — BUT only
@@ -234,12 +238,13 @@ export function usePersonaVoice({
   useEffect(() => {
     if (muted || !playing || !currentEventId || !focused || !autoPlayOnFocus)
       return;
-    const key = `${focused}-${currentEventId}`;
+    const key = `${sceneId}-${focused}-${currentEventId}`;
     if (key === lastAutoKeyRef.current) return;
     lastAutoKeyRef.current = key;
     const text = getText?.(focused, currentEventId) ?? undefined;
     play(focused, currentEventId, text);
   }, [
+    sceneId,
     currentEventId,
     focused,
     muted,
@@ -248,6 +253,14 @@ export function usePersonaVoice({
     play,
     getText,
   ]);
+
+  // Stop any in-flight audio when the scene changes — the event IDs
+  // collide across scenes but the mp3s don't, so let the new scene
+  // start from a clean state.
+  useEffect(() => {
+    lastAutoKeyRef.current = null;
+    stop();
+  }, [sceneId, stop]);
 
   // When the user un-focuses entirely, clear the dedup AND stop any
   // in-progress voice so silence is immediate.

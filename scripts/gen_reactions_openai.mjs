@@ -28,23 +28,51 @@ const ROOT = resolve(dirname(__filename), '..');
 const MODEL = 'gpt-4o-mini'; // or 'gpt-4o' for higher quality (~10x price, still pennies)
 
 // ──────────────────────────────────────────────────────────────────────
-// EDIT THIS BLOCK for a new clip. Format matches the JSON your pipeline
-// would hand you (start_time / end_time / event_type / description).
+// Scenes. Add new clips by appending a new entry, then:
+//   node scripts/gen_reactions_openai.mjs --scene <id>
 // ──────────────────────────────────────────────────────────────────────
-const SCENE_EVENTS_INPUT = {
-  video_id: 'the_maid_clip_01',
-  events: [
-    { start_time: 0.0,  end_time: 5.0,  event_type: 'exploration', description: 'player walks through a dark corridor using a flashlight' },
-    { start_time: 5.0,  end_time: 25.0, event_type: 'tension',     description: 'player explores with flashlight as environment becomes more unsettling and heartbeat sound increases' },
-    { start_time: 25.0, end_time: 40.0, event_type: 'encounter',   description: 'player sees a humanoid figure sitting on a bed and approaches it cautiously' },
-    { start_time: 40.0, end_time: 46.0, event_type: 'jump_scare',  description: 'door suddenly bursts open and a doll-like girl jumps at the player' },
-    { start_time: 46.0, end_time: 51.0, event_type: 'reaction',    description: 'screen turns black while intense sounds continue briefly' },
-    { start_time: 51.0, end_time: 58.0, event_type: 'resolution',  description: 'screen remains black and all sounds stop' },
-  ],
+const SCENES = {
+  the_maid_clip_01: {
+    events: [
+      { start_time: 0.0,  end_time: 5.0,  event_type: 'exploration', description: 'player walks through a dark corridor using a flashlight' },
+      { start_time: 5.0,  end_time: 25.0, event_type: 'tension',     description: 'player explores with flashlight as environment becomes more unsettling and heartbeat sound increases' },
+      { start_time: 25.0, end_time: 40.0, event_type: 'encounter',   description: 'player sees a humanoid figure sitting on a bed and approaches it cautiously' },
+      { start_time: 40.0, end_time: 46.0, event_type: 'jump_scare',  description: 'door suddenly bursts open and a doll-like girl jumps at the player' },
+      { start_time: 46.0, end_time: 51.0, event_type: 'reaction',    description: 'screen turns black while intense sounds continue briefly' },
+      { start_time: 51.0, end_time: 58.0, event_type: 'resolution',  description: 'screen remains black and all sounds stop' },
+    ],
+    peakEventType: 'jump_scare',
+  },
+  iwanna_clip_01: {
+    events: [
+      { start_time:  0.0, end_time:  3.0, event_type: 'exploration', description: 'player attempts to navigate through tree area with falling apples' },
+      { start_time:  3.0, end_time:  5.0, event_type: 'jump_scare',  description: 'apples suddenly fall and kill the player unexpectedly' },
+      { start_time:  5.0, end_time: 13.0, event_type: 'tension',     description: 'player retries multiple times and struggles with hidden traps' },
+      { start_time: 13.0, end_time: 14.5, event_type: 'jump_scare',  description: 'player dies again due to another unexpected trap' },
+      { start_time: 14.5, end_time: 26.0, event_type: 'tension',     description: 'continued attempts with increasing frustration but improving performance' },
+      { start_time: 26.0, end_time: 27.0, event_type: 'resolution',  description: 'player successfully clears the tree section' },
+      { start_time: 27.0, end_time: 37.0, event_type: 'exploration', description: 'player moves smoothly across stone platforms' },
+      { start_time: 37.0, end_time: 42.0, event_type: 'encounter',   description: 'player enters a new area with a different challenge layout' },
+      { start_time: 42.0, end_time: 44.0, event_type: 'tension',     description: 'player approaches a near-success moment with remaining risk' },
+    ],
+    // iwanna's iconic "gotcha" first-apple death is the peak — widest
+    // reaction spread because it's the moment the kaizo contract reveals
+    // itself.
+    peakEventType: 'jump_scare',
+    // Only the FIRST matching event becomes the peak (we don't want both
+    // jump_scares marked); the script uses index-matching below.
+    peakEventIndex: 1, // 0-based: event[1] is the first apple death
+  },
 };
 
-// Which event_type should be marked as the single clip peak
-const PEAK_EVENT_TYPE = 'jump_scare';
+function parseArgs() {
+  const args = { scene: 'the_maid_clip_01' };
+  for (let i = 2; i < process.argv.length; i++) {
+    const a = process.argv[i];
+    if (a === '--scene') args.scene = process.argv[++i] ?? null;
+  }
+  return args;
+}
 
 // ──────────────────────────────────────────────────────────────────────
 
@@ -139,7 +167,7 @@ function formatTime(sec) {
 }
 
 async function callOpenAI(apiKey, event, isPeak, total) {
-  const userPrompt = `Scene event #${event.idx} of ${total} in clip "${SCENE_EVENTS_INPUT.video_id}":
+  const userPrompt = `Scene event #${event.idx} of ${total} in clip "${event.video_id}":
 
 - time window: ${event.start_time}s – ${event.end_time}s
 - event_type:  ${event.event_type}
@@ -176,11 +204,10 @@ Generate title_zh and 4 distinct persona reactions.`;
   return JSON.parse(data.choices[0].message.content);
 }
 
-function formatEventTS(idx, event, ai) {
+function formatEventTS(idx, event, ai, isPeak) {
   const id = `e${idx + 1}`;
   const timeSec = event.start_time;
   const timestamp = formatTime(timeSec);
-  const isPeak = event.event_type === PEAK_EVENT_TYPE;
   const personas = ['experienced', 'beginner', 'talkative', 'detached'];
   const reactionsBlock = personas
     .map((p) => {
@@ -220,25 +247,45 @@ async function main() {
     process.exit(1);
   }
 
-  const events = SCENE_EVENTS_INPUT.events;
-  console.log(`→ clip "${SCENE_EVENTS_INPUT.video_id}" · ${events.length} events · model ${MODEL}\n`);
+  const { scene: sceneId } = parseArgs();
+  const sceneCfg = SCENES[sceneId];
+  if (!sceneCfg) {
+    console.error(
+      `✗ unknown scene '${sceneId}'. Known: ${Object.keys(SCENES).join(', ')}`,
+    );
+    process.exit(1);
+  }
+  const events = sceneCfg.events;
+  // If peakEventIndex is set, use that exact event; otherwise first matching
+  // event_type. Prevents multiple peaks in clips with repeating event types.
+  const peakIdx =
+    typeof sceneCfg.peakEventIndex === 'number'
+      ? sceneCfg.peakEventIndex
+      : events.findIndex((e) => e.event_type === sceneCfg.peakEventType);
+  const isPeak = (i) => i === peakIdx;
+
+  // Back-compat alias for userPrompt inside callOpenAI, which reads video_id
+  globalThis.__SCENE_VIDEO_ID__ = sceneId;
+
+  console.log(
+    `→ clip "${sceneId}" · ${events.length} events · model ${MODEL}\n`,
+  );
 
   const results = [];
   for (let i = 0; i < events.length; i++) {
-    const ev = { ...events[i], idx: i + 1 };
-    const isPeak = ev.event_type === PEAK_EVENT_TYPE;
+    const ev = { ...events[i], idx: i + 1, video_id: sceneId };
     console.log(
-      `[${i + 1}/${events.length}] ${ev.event_type.padEnd(12)} @ ${ev.start_time}s${isPeak ? '  ★ PEAK' : ''}`,
+      `[${i + 1}/${events.length}] ${ev.event_type.padEnd(12)} @ ${ev.start_time}s${isPeak(i) ? '  ★ PEAK' : ''}`,
     );
     try {
-      const ai = await callOpenAI(apiKey, ev, isPeak, events.length);
+      const ai = await callOpenAI(apiKey, ev, isPeak(i), events.length);
       console.log(`        title  · ${ai.title_zh}`);
       console.log(`        Alex (experienced) · [${ai.experienced.engagement}/100] "${ai.experienced.quote}"`);
       console.log(`        Mia  (beginner)    · [${ai.beginner.engagement}/100] "${ai.beginner.quote}"`);
       console.log(`        Jake (talkative)   · [${ai.talkative.engagement}/100] "${ai.talkative.quote}"`);
       console.log(`        Sam  (detached)    · [${ai.detached.engagement}/100] "${ai.detached.quote}"`);
       console.log();
-      results.push({ event: ev, ai });
+      results.push({ event: ev, ai, isPeak: isPeak(i) });
     } catch (e) {
       console.error(`  ✗ ${e.message}`);
       process.exit(1);
@@ -246,9 +293,10 @@ async function main() {
   }
 
   // Format output: sceneEvents TS block + LINES block
-  const sceneEventsBlock = `const sceneEvents: SceneEvent[] = [
-${results.map((r, i) => formatEventTS(i, r.event, r.ai)).join('\n')}
-];`;
+  const sceneEventsBlock = `// Paste as scene.events[] for scene '${sceneId}':
+[
+${results.map((r, i) => formatEventTS(i, r.event, r.ai, r.isPeak)).join('\n')}
+]`;
 
   const personas = ['experienced', 'beginner', 'talkative', 'detached'];
   const linesRows = [];
@@ -256,41 +304,42 @@ ${results.map((r, i) => formatEventTS(i, r.event, r.ai)).join('\n')}
     for (const p of personas) {
       const quote = results[i].ai[p].quote;
       linesRows.push(
-        `  ['${p}_e${i + 1}', ${JSON.stringify(p).padEnd(18)}, ${JSON.stringify(quote)}],`,
+        `    ['${p}_e${i + 1}', ${JSON.stringify(p).padEnd(18)}, ${JSON.stringify(quote)}],`,
       );
     }
   }
-  const linesBlock = `// Auto-generated by scripts/gen_reactions_openai.mjs
-const LINES = [
+  const linesBlock = `// Paste inside SCENES['${sceneId}'] in gen_voices_elevenlabs.mjs:
+[
 ${linesRows.join('\n')}
-];`;
+]`;
 
   const header = `// ═══════════════════════════════════════════════════════════════════
 // Auto-generated by scripts/gen_reactions_openai.mjs
-// Clip: ${SCENE_EVENTS_INPUT.video_id}
+// Scene: ${sceneId}
 // Model: ${MODEL}
 // Generated: ${new Date().toISOString()}
 // ═══════════════════════════════════════════════════════════════════
 
-// ── PASTE THIS INTO src/App.tsx (replace the existing sceneEvents) ──
+// ── PASTE INTO scenes[] in src/App.tsx (events field for ${sceneId}) ──
 
 ${sceneEventsBlock}
 
-// ── PASTE THIS INTO scripts/gen_voices_elevenlabs.mjs (replace LINES) ──
+// ── PASTE INTO SCENES['${sceneId}'] in scripts/gen_voices_elevenlabs.mjs ──
 
 ${linesBlock}
 `;
 
   await mkdir(join(ROOT, 'scripts'), { recursive: true });
-  const outPath = join(ROOT, 'scripts', 'generated_scenes.txt');
+  const outPath = join(ROOT, 'scripts', `generated_${sceneId}.txt`);
   await writeFile(outPath, header);
   console.log(`✓ wrote ${outPath}\n`);
   console.log('Next steps:');
-  console.log('  1. Open scripts/generated_scenes.txt');
-  console.log('  2. Paste the sceneEvents block into src/App.tsx (replacing the existing one)');
-  console.log('  3. Paste the LINES block into scripts/gen_voices_elevenlabs.mjs (replacing the existing one)');
-  console.log('  4. node scripts/gen_voices_elevenlabs.mjs --force   # rebuild mp3s with the new quotes');
-  console.log('  5. Refresh the browser');
+  console.log(`  1. Open scripts/generated_${sceneId}.txt`);
+  console.log(`  2. Paste the events block into scenes[] → scene '${sceneId}' in src/App.tsx`);
+  console.log('  3. Paste the LINES block into SCENES[\'${sceneId}\'] in scripts/gen_voices_elevenlabs.mjs');
+  console.log(`  4. node scripts/gen_voices_elevenlabs.mjs --scene ${sceneId} --force`);
+  console.log(`  5. aws s3 sync public/audio/${sceneId}/ s3://miever/static/caster-ai/audio/${sceneId}/ --acl public-read`);
+  console.log('  6. Refresh the browser');
 }
 
 main().catch((e) => {
